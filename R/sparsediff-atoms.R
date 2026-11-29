@@ -63,6 +63,7 @@ NULL
 #' \describe{
 #'   \item{\code{sd_exp}, \code{sd_log}}{exponential and natural logarithm.}
 #'   \item{\code{sd_sin}, \code{sd_cos}, \code{sd_tan}}{trigonometric functions.}
+#'   \item{\code{sd_atan}}{the inverse tangent.}
 #'   \item{\code{sd_sinh}, \code{sd_tanh}, \code{sd_asinh}, \code{sd_atanh}}{hyperbolic and inverse-hyperbolic functions.}
 #'   \item{\code{sd_logistic}}{the logistic \eqn{\log(1 + e^x)}.}
 #'   \item{\code{sd_xexp}}{\eqn{x e^x}.}
@@ -71,6 +72,11 @@ NULL
 #'   \item{\code{sd_power}}{the power \eqn{x^p}.}
 #'   \item{\code{sd_neg}}{negation \eqn{-x}.}
 #' }
+#' The atoms with a restricted domain, \code{sd_log}, \code{sd_entr},
+#' \code{sd_tan} and \code{sd_atanh}, take a variable
+#' (\code{\link{sd_variable}}) as their argument, not a composite expression;
+#' anything else is an error. A modeling layer introduces a variable for the
+#' argument, as 'CVXPY' and \pkg{CVXR} do.
 #' @seealso \code{\link{sparsediff-affine}}, \code{\link{sparsediff-bivariate}}
 #' @usage
 #' sd_exp(child)
@@ -78,6 +84,7 @@ NULL
 #' sd_sin(c)
 #' sd_cos(c)
 #' sd_tan(c)
+#' sd_atan(c)
 #' sd_sinh(c)
 #' sd_tanh(c)
 #' sd_asinh(c)
@@ -89,7 +96,7 @@ NULL
 #' sd_power(c, p)
 #' sd_neg(child)
 #' @name sparsediff-elementwise
-#' @aliases sd_exp sd_log sd_sin sd_cos sd_tan sd_sinh sd_tanh sd_asinh sd_atanh sd_logistic sd_xexp sd_normal_cdf sd_entr sd_power sd_neg
+#' @aliases sd_exp sd_log sd_sin sd_cos sd_tan sd_atan sd_sinh sd_tanh sd_asinh sd_atanh sd_logistic sd_xexp sd_normal_cdf sd_entr sd_power sd_neg
 NULL
 
 #' Affine and shape atoms
@@ -159,7 +166,18 @@ NULL
 #'     \code{sd_rel_entr_second_scalar}, and otherwise it is elementwise.}
 #'   \item{\code{sd_rel_entr_first_scalar}, \code{sd_rel_entr_second_scalar}}{relative
 #'     entropy with a scalar first or second argument broadcast against the other.}
+#'   \item{\code{sd_atan2}}{the elementwise two-argument inverse tangent
+#'     \eqn{\mathrm{atan2}(y, x)}, the angle of the point \eqn{(x, y)}; note
+#'     the argument order, \code{y} first.}
 #' }
+#' The relative entropies and \code{sd_atan2} take two different variables
+#' (\code{\link{sd_variable}}) as their arguments, not composite expressions,
+#' and \code{sd_atan2} needs them to have the same shape; anything else is an
+#' error. The denominator \code{r} of \code{sd_quad_over_lin} must be a scalar
+#' variable, different from the numerator; anything else is an error. Its
+#' numerator \code{l} may be a composite expression that does not involve
+#' \code{r}, but the engine then has the Jacobian only: the Hessian needs a
+#' variable numerator.
 #' @seealso \code{\link{sparsediff-elementwise}}, \code{\link{sparsediff-reduction}}
 #' @usage
 #' sd_elementwise_mult(l, r)
@@ -168,8 +186,9 @@ NULL
 #' sd_rel_entr(l, r)
 #' sd_rel_entr_first_scalar(l, r)
 #' sd_rel_entr_second_scalar(l, r)
+#' sd_atan2(y, x)
 #' @name sparsediff-bivariate
-#' @aliases sd_elementwise_mult sd_matmul sd_quad_over_lin sd_rel_entr sd_rel_entr_first_scalar sd_rel_entr_second_scalar
+#' @aliases sd_elementwise_mult sd_matmul sd_quad_over_lin sd_rel_entr sd_rel_entr_first_scalar sd_rel_entr_second_scalar sd_atan2
 NULL
 
 #' Product-reduction atoms
@@ -184,6 +203,9 @@ NULL
 #'   \item{\code{sd_prod_axis_zero}}{column-wise products (reduce down rows).}
 #'   \item{\code{sd_prod_axis_one}}{row-wise products (reduce across columns).}
 #' }
+#' The argument must be a variable (\code{\link{sd_variable}}), not a composite
+#' expression: the engine differentiates the product of a variable only. A
+#' composite argument is an error.
 #' @seealso \code{\link{sparsediff-affine}}
 #' @usage
 #' sd_prod(c)

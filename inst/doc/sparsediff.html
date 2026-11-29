@@ -359,11 +359,11 @@ COO form), and</li>
 form).</li>
 </ul>
 <p>This is a low-level backend: the intended user is a higher-level
-modelling layer such as <strong>CVXR</strong>, not an analyst writing
+modeling layer such as <strong>CVXR</strong>, not an analyst writing
 models by hand. The walk-through below shows the moving parts.</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb1-1"><a href="#cb1-1" tabindex="-1"></a><span class="fu">library</span>(sparsediff)</span>
 <span id="cb1-2"><a href="#cb1-2" tabindex="-1"></a><span class="fu">engine_version</span>()</span>
-<span id="cb1-3"><a href="#cb1-3" tabindex="-1"></a><span class="co">#&gt; [1] &quot;0.6.1&quot;</span></span></code></pre></div>
+<span id="cb1-3"><a href="#cb1-3" tabindex="-1"></a><span class="co">#&gt; [1] &quot;0.10.0&quot;</span></span></code></pre></div>
 </div>
 <div id="building-an-expression-graph" class="section level2">
 <h2>Building an expression graph</h2>
@@ -389,7 +389,7 @@ rows), <code>1</code> (across columns).</p>
 <h2>Assembling a problem and its derivative oracle</h2>
 <div class="sourceCode" id="cb3"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb3-1"><a href="#cb3-1" tabindex="-1"></a>prob <span class="ot">&lt;-</span> <span class="fu">sd_problem</span>(<span class="at">objective =</span> obj, <span class="at">constraints =</span> <span class="fu">list</span>(g1), <span class="at">verbose =</span> <span class="cn">FALSE</span>)</span>
 <span id="cb3-2"><a href="#cb3-2" tabindex="-1"></a></span>
-<span id="cb3-3"><a href="#cb3-3" tabindex="-1"></a><span class="co"># initialise the (structural) derivative layout once</span></span>
+<span id="cb3-3"><a href="#cb3-3" tabindex="-1"></a><span class="co"># initialize the (structural) derivative layout once</span></span>
 <span id="cb3-4"><a href="#cb3-4" tabindex="-1"></a><span class="fu">sd_init_derivatives</span>(prob)</span>
 <span id="cb3-5"><a href="#cb3-5" tabindex="-1"></a><span class="fu">sd_init_jacobian_coo</span>(prob)</span>
 <span id="cb3-6"><a href="#cb3-6" tabindex="-1"></a><span class="fu">sd_init_hessian_coo</span>(prob)</span></code></pre></div>
@@ -467,9 +467,9 @@ graph — the basis for CVXPY/CVXR’s Disciplined Parametrized Programming
 </div>
 <div id="where-to-go-next" class="section level2">
 <h2>Where to go next</h2>
-<p>The full atom catalogue is grouped in the reference index: leaves,
+<p>The full atom catalog is grouped in the reference index: leaves,
 elementwise, affine/shape, bivariate, product-reduction, and
-parameter/constant-matrix atoms. For modelling at a higher level, see
+parameter/constant-matrix atoms. For modeling at a higher level, see
 <strong>CVXR</strong>, which uses sparsediff as the derivative backend
 for its DNLP solver path.</p>
 </div>

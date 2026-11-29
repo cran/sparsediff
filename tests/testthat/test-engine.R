@@ -1,5 +1,5 @@
-test_that("the bundled engine is 0.6.1", {
-  expect_identical(engine_version(), "0.6.1")
+test_that("the bundled engine is 0.10.0", {
+  expect_identical(engine_version(), "0.10.0")
 })
 
 test_that("the CBLAS shim computes a row-major dgemm", {

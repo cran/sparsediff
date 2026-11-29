@@ -160,16 +160,25 @@ SEXP sd_sum(SEXP child, int axis) {
 [[cpp11::register]] SEXP sd_sinh(SEXP c)       { return wrap_expr(new_sinh(as_expr(c))); }
 [[cpp11::register]] SEXP sd_tanh(SEXP c)       { return wrap_expr(new_tanh(as_expr(c))); }
 [[cpp11::register]] SEXP sd_asinh(SEXP c)      { return wrap_expr(new_asinh(as_expr(c))); }
+[[cpp11::register]] SEXP sd_atan(SEXP c)       { return wrap_expr(new_atan(as_expr(c))); }
 [[cpp11::register]] SEXP sd_logistic(SEXP c)   { return wrap_expr(new_logistic(as_expr(c))); }
 [[cpp11::register]] SEXP sd_xexp(SEXP c)       { return wrap_expr(new_xexp(as_expr(c))); }
 [[cpp11::register]] SEXP sd_normal_cdf(SEXP c) { return wrap_expr(new_normal_cdf(as_expr(c))); }
 [[cpp11::register]] SEXP sd_power(SEXP c, double p) { return wrap_expr(new_power(as_expr(c), p)); }
 
 // ---- elementwise, restricted domain (unary) ----
-[[cpp11::register]] SEXP sd_log(SEXP c)   { return wrap_expr(new_log(as_expr(c))); }
-[[cpp11::register]] SEXP sd_entr(SEXP c)  { return wrap_expr(new_entr(as_expr(c))); }
-[[cpp11::register]] SEXP sd_atanh(SEXP c) { return wrap_expr(new_atanh(as_expr(c))); }
-[[cpp11::register]] SEXP sd_tan(SEXP c)   { return wrap_expr(new_tan(as_expr(c))); }
+// Leaf-only since engine 0.7.0: the argument must be a variable (CVXPY's
+// canonicalization guarantees it). The engine otherwise writes to the console
+// and returns NULL; check here so the error names the function and the reason.
+static expr* as_variable(SEXP xp, const char* who) {
+  expr* e = as_expr(xp);
+  if (e->var_id == NOT_A_VARIABLE) stop("%s: the argument must be a variable (sd_variable)", who);
+  return e;
+}
+[[cpp11::register]] SEXP sd_log(SEXP c)   { return wrap_expr(new_log(as_variable(c, "sd_log"))); }
+[[cpp11::register]] SEXP sd_entr(SEXP c)  { return wrap_expr(new_entr(as_variable(c, "sd_entr"))); }
+[[cpp11::register]] SEXP sd_atanh(SEXP c) { return wrap_expr(new_atanh(as_variable(c, "sd_atanh"))); }
+[[cpp11::register]] SEXP sd_tan(SEXP c)   { return wrap_expr(new_tan(as_variable(c, "sd_tan"))); }
 
 // ---- affine: shape / structural ----
 [[cpp11::register]] SEXP sd_trace(SEXP c)     { return wrap_expr(new_trace(as_expr(c))); }
@@ -209,15 +218,42 @@ SEXP sd_vstack(list args, int n_vars) {
 [[cpp11::register]] SEXP sd_matmul(SEXP x, SEXP y)           { return wrap_expr(new_matmul(as_expr(x), as_expr(y))); }
 
 // ---- bivariate, restricted domain ----
-[[cpp11::register]] SEXP sd_quad_over_lin(SEXP l, SEXP r)          { return wrap_expr(new_quad_over_lin(as_expr(l), as_expr(r))); }
-// All three relative-entropy atoms require both arguments to be DISTINCT
-// variable leaves (CVXPY's canonicalization guarantees it). The engine only
-// asserts this (compiled out under NDEBUG); violating it overflows the heap
-// while the derivative structure is built (seen under ASAN), so check here.
+// quad_over_lin(x, y) = ||x||^2 / y. The engine uses the denominator's variable
+// index and its first entry unchecked, so the denominator must be a scalar
+// variable, and not the numerator itself. A composite, a vector or the
+// numerator there gave wrong derivatives with no error (seen with engines
+// 0.6.1 and 0.10.0). The numerator may be a composite expression for the
+// Jacobian; the engine has the Hessian for a variable numerator only.
+[[cpp11::register]] SEXP sd_quad_over_lin(SEXP l, SEXP r) {
+  expr* a = as_expr(l);
+  expr* b = as_expr(r);
+  if (b->var_id == NOT_A_VARIABLE || b->size != 1)
+    stop("sd_quad_over_lin: the denominator must be a scalar variable (sd_variable)");
+  if (a->var_id == b->var_id)
+    stop("sd_quad_over_lin: the numerator and the denominator must be different variables");
+  return wrap_expr(new_quad_over_lin(a, b));
+}
+// All three relative-entropy atoms and atan2 require both arguments to be
+// DISTINCT variable leaves (CVXPY's canonicalization guarantees it). The engine
+// checks this only in part: the scalar relative entropies assert (compiled out
+// under NDEBUG), and a violation overflowed the heap while the derivative
+// structure was built (seen under ASAN with engine 0.6.1); the elementwise one
+// and atan2 write to the console and return NULL. Check here, so the error
+// names the function and the reason.
 static void check_rel_entr_args(const char* who, const expr* a, const expr* b) {
   if (a->var_id == NOT_A_VARIABLE || b->var_id == NOT_A_VARIABLE)
     stop("%s: both arguments must be variables (sd_variable)", who);
   if (a->var_id == b->var_id) stop("%s: the two arguments must be different variables", who);
+}
+// atan2(y, x), elementwise, in C argument order (sparsediffpy make_atan2).
+[[cpp11::register]] SEXP sd_atan2(SEXP y, SEXP x) {
+  expr* a = as_expr(y);
+  expr* b = as_expr(x);
+  check_rel_entr_args("sd_atan2", a, b);
+  if (a->d1 != b->d1 || a->d2 != b->d2)
+    stop("sd_atan2: the two arguments must have the same shape, not %d x %d and %d x %d",
+         a->d1, a->d2, b->d1, b->d2);
+  return wrap_expr(new_atan2(a, b));
 }
 // sd_rel_entr dispatches on operand size exactly as sparsediffpy make_rel_entr:
 // scalar first argument, scalar second argument, or elementwise.
@@ -243,9 +279,12 @@ static void check_rel_entr_args(const char* who, const expr* a, const expr* b) {
 }
 
 // ---- non-elementwise, full domain ----
-[[cpp11::register]] SEXP sd_prod(SEXP c)           { return wrap_expr(new_prod(as_expr(c))); }
-[[cpp11::register]] SEXP sd_prod_axis_zero(SEXP c) { return wrap_expr(new_prod_axis_zero(as_expr(c))); }
-[[cpp11::register]] SEXP sd_prod_axis_one(SEXP c)  { return wrap_expr(new_prod_axis_one(as_expr(c))); }
+// The engine differentiates the products of a variable only: for any other
+// argument it exits when the derivative structure is built. Check here, so the
+// error comes at construction and names the function and the reason.
+[[cpp11::register]] SEXP sd_prod(SEXP c)           { return wrap_expr(new_prod(as_variable(c, "sd_prod"))); }
+[[cpp11::register]] SEXP sd_prod_axis_zero(SEXP c) { return wrap_expr(new_prod_axis_zero(as_variable(c, "sd_prod_axis_zero"))); }
+[[cpp11::register]] SEXP sd_prod_axis_one(SEXP c)  { return wrap_expr(new_prod_axis_one(as_variable(c, "sd_prod_axis_one"))); }
 
 // ---------------------------------------------------------------------------
 //  parameters / constants and the atoms that consume them
@@ -350,8 +389,8 @@ SEXP sd_right_kron(SEXP param, SEXP child, int p, int q, int r, int s, SEXP acti
 }
 
 // constant sparse-matrix products  A @ f(x)  and  f(x) @ A  (A is m x ncol CSR).
-// sparsediffpy's sparse form also takes a parameter, but engine 0.6.1 exits on
-// a parameter for a sparse matrix, so it is not exposed here; a parametric
+// sparsediffpy's sparse form also takes a parameter, but the engine (0.10.0
+// still) exits on a parameter for a sparse matrix, so it is not exposed here; a parametric
 // matrix goes through sd_left_matmul_dense / sd_right_matmul_dense.
 [[cpp11::register]]
 SEXP sd_left_matmul(SEXP child, SEXP Ap, SEXP Ai, SEXP Ax, int ncol) {
@@ -579,5 +618,56 @@ list sd_hessian(SEXP prob, double obj_w, doubles w) {
 list sd_get_hessian(SEXP prob) {
   problem* p = as_problem(prob);
   if (p->lagrange_hessian == nullptr) stop("sparsediff: hessian not initialized - call sd_hessian() first");
+  return csr_list(p->lagrange_hessian, p->lagrange_hessian->n + 1);
+}
+
+// ---------------------------------------------------------------------------
+//  evaluate and read as separate steps (sparsediffpy 0.10 problem_jacobian_eval
+//  / problem_hessian_eval / problem_jacobian_csr / problem_hessian_csr).
+//
+//  The *_eval functions refresh the values in the engine's own storage and
+//  return nothing; the *_csr functions read that storage. In sparsediffpy the
+//  *_csr results are read-only numpy VIEWS of the storage, so they follow later
+//  evaluations. An R vector cannot alias engine memory, so here they are
+//  copies, list(data, indices, indptr, shape) as above: read again after an
+//  evaluation.
+// ---------------------------------------------------------------------------
+[[cpp11::register]]
+void sd_jacobian_eval(SEXP prob) {
+  problem* p = as_problem(prob);
+  if (p->n_constraints == 0) return;
+  if (p->jacobian == nullptr) stop("sparsediff: call sd_init_derivatives() first");
+  problem_jacobian(p);
+}
+
+[[cpp11::register]]
+void sd_hessian_eval(SEXP prob, double obj_w, doubles w) {
+  problem* p = as_problem(prob);
+  if (p->lagrange_hessian == nullptr) stop("sparsediff: call sd_init_derivatives() first");
+  if (static_cast<int>(w.size()) != p->total_constraint_size)
+    stop("sd_hessian_eval: `w` has length %d, expected the total constraint size %d",
+         static_cast<int>(w.size()), p->total_constraint_size);
+  std::vector<double> wbuf(w.begin(), w.end());
+  problem_hessian(p, obj_w, wbuf.empty() ? nullptr : wbuf.data());
+}
+
+[[cpp11::register]]
+list sd_jacobian_csr(SEXP prob) {
+  problem* p = as_problem(prob);
+  if (p->n_constraints == 0) {
+    writable::doubles data(static_cast<R_xlen_t>(0));
+    writable::integers indices(static_cast<R_xlen_t>(0)), indptr({0});
+    writable::integers shape({0, p->n_vars});
+    return writable::list({"data"_nm = data, "indices"_nm = indices,
+                           "indptr"_nm = indptr, "shape"_nm = shape});
+  }
+  if (p->jacobian == nullptr) stop("sparsediff: call sd_init_derivatives() first");
+  return csr_list(p->jacobian, p->jacobian->m + 1);
+}
+
+[[cpp11::register]]
+list sd_hessian_csr(SEXP prob) {
+  problem* p = as_problem(prob);
+  if (p->lagrange_hessian == nullptr) stop("sparsediff: call sd_init_derivatives() first");
   return csr_list(p->lagrange_hessian, p->lagrange_hessian->n + 1);
 }

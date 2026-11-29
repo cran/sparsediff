@@ -18,7 +18,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "atoms/affine.h"
-#include "utils/tracked_alloc.h"
+#include "sparsediff_linalg/tracked_alloc.h"
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,7 +33,7 @@ static void forward(expr *node, const double *u)
     int n = x->size;
 
     /* child's forward pass */
-    x->forward(x, u);
+    expr_forward(x, u);
 
     /* zero-initialize output, TODO: do we need to do this? */
     memset(node->value, 0, node->size * sizeof(double));
@@ -50,16 +50,25 @@ static void jacobian_init_impl(expr *node)
     expr *x = node->left;
     jacobian_init(x);
 
-    /* output type matches child's; rows i*(n+1) hold child row i, others zero. */
-    node->jacobian = x->jacobian->diag_vec_alloc(x->jacobian);
+    /* row i of the child's jacobian lands at row i*(n+1) (the diagonal
+       positions), every other row is zero: a row_reduce with singleton groups */
+    int n = x->size;
+    int *group = (int *) sp_malloc(n * sizeof(int));
+    for (int i = 0; i < n; i++)
+    {
+        group[i] = i * (n + 1);
+    }
+    node->jacobian = x->jacobian->row_reduce_alloc(x->jacobian, group, n * n);
+    sp_free(group);
 }
 
-static void eval_jacobian(expr *node)
+static void eval_jacobian_impl(expr *node)
 {
-    node->left->eval_jacobian(node->left);
+    eval_jacobian(node->left);
 
     /* fill the diagonal rows of the preallocated output. */
-    node->left->jacobian->diag_vec_fill_values(node->left->jacobian, node->jacobian);
+    node->left->jacobian->row_reduce_fill_values(node->left->jacobian,
+                                                 node->jacobian);
 }
 
 static void wsum_hess_init_impl(expr *node)
@@ -74,10 +83,10 @@ static void wsum_hess_init_impl(expr *node)
 
     /* Copy child's Hessian structure (diag_vec is linear, so its own Hessian is
      * zero) */
-    node->wsum_hess = x->wsum_hess->copy_sparsity(x->wsum_hess);
+    node->wsum_hess = copy_sparsity_matrices_alloc(x->wsum_hess);
 }
 
-static void eval_wsum_hess(expr *node, const double *w)
+static void eval_wsum_hess_impl(expr *node, const double *w)
 {
     expr *x = node->left;
     int n = x->size;
@@ -89,7 +98,7 @@ static void eval_wsum_hess(expr *node, const double *w)
     }
 
     /* Evaluate child's Hessian with extracted weights */
-    x->eval_wsum_hess(x, node->work->dwork);
+    eval_wsum_hess(x, node->work->dwork);
     memcpy(node->wsum_hess->x, x->wsum_hess->x,
            node->wsum_hess->nnz * sizeof(double));
 }
@@ -107,8 +116,9 @@ expr *new_diag_vec(expr *child)
     /* n is the number of elements (works for both row and column vectors) */
     int n = child->size;
     expr *node = (expr *) sp_calloc(1, sizeof(expr));
-    init_expr(node, n, n, child->n_vars, forward, jacobian_init_impl, eval_jacobian,
-              is_affine, wsum_hess_init_impl, eval_wsum_hess, NULL);
+    init_expr(node, n, n, child->n_vars, forward, jacobian_init_impl,
+              eval_jacobian_impl, is_affine, wsum_hess_init_impl,
+              eval_wsum_hess_impl, NULL);
     node->left = child;
     expr_retain(child);
 

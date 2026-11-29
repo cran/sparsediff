@@ -16,9 +16,9 @@
  * limitations under the License.
  */
 #include "atoms/affine.h"
-#include "utils/matrix_sum.h"
-#include "utils/sparse_matrix.h"
-#include "utils/tracked_alloc.h"
+#include "sparsediff_linalg/matrix.h"
+#include "sparsediff_linalg/matrix_sum.h"
+#include "sparsediff_linalg/tracked_alloc.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,8 +26,8 @@
 static void forward(expr *node, const double *u)
 {
     /* children's forward passes */
-    node->left->forward(node->left, u);
-    node->right->forward(node->right, u);
+    expr_forward(node->left, u);
+    expr_forward(node->right, u);
 
     /* add left and right values */
     for (int i = 0; i < node->size; i++)
@@ -50,11 +50,11 @@ static void jacobian_init_impl(expr *node)
     sum_matrices_alloc(node->left->jacobian, node->right->jacobian, node->jacobian);
 }
 
-static void eval_jacobian(expr *node)
+static void eval_jacobian_impl(expr *node)
 {
     /* evaluate children's jacobians */
-    node->left->eval_jacobian(node->left);
-    node->right->eval_jacobian(node->right);
+    eval_jacobian(node->left);
+    eval_jacobian(node->right);
 
     /* sum children's jacobians */
     sum_matrices_fill_values(node->left->jacobian, node->right->jacobian,
@@ -67,24 +67,21 @@ static void wsum_hess_init_impl(expr *node)
     wsum_hess_init(node->left);
     wsum_hess_init(node->right);
 
-    /* we never have to store more than the sum of children's nnz */
-    int nnz_max = node->left->wsum_hess->nnz + node->right->wsum_hess->nnz;
-    node->wsum_hess = new_sparse_matrix_alloc(node->n_vars, node->n_vars, nnz_max);
-
-    /* fill sparsity pattern of hessian */
-    sum_matrices_alloc(node->left->wsum_hess, node->right->wsum_hess,
-                       node->wsum_hess);
+    /* sparsity pattern of the sum of children's hessians */
+    matrix *ops[2] = {node->left->wsum_hess, node->right->wsum_hess};
+    node->wsum_hess = sum_n_matrices_alloc(ops, 2);
 }
 
-static void eval_wsum_hess(expr *node, const double *w)
+static void eval_wsum_hess_impl(expr *node, const double *w)
 {
-    /* evaluate children's wsum_hess */
-    node->left->eval_wsum_hess(node->left, w);
-    node->right->eval_wsum_hess(node->right, w);
-
-    /* sum children's wsum_hess */
-    sum_matrices_fill_values(node->left->wsum_hess, node->right->wsum_hess,
-                             node->wsum_hess);
+    /* add each child's hessian right after evaluating it: if the children
+       share a subexpression, evaluating the right child may overwrite the left
+       child's hessian values */
+    sum_n_matrices_fill_zero(node->wsum_hess);
+    eval_wsum_hess(node->left, w);
+    sum_n_matrices_fill_add(node->left->wsum_hess, 0, node->wsum_hess);
+    eval_wsum_hess(node->right, w);
+    sum_n_matrices_fill_add(node->right->wsum_hess, 1, node->wsum_hess);
 }
 
 static bool is_affine(const expr *node)
@@ -97,7 +94,8 @@ expr *new_add(expr *left, expr *right)
     assert(left->d1 == right->d1 && left->d2 == right->d2);
     expr *node = (expr *) sp_calloc(1, sizeof(expr));
     init_expr(node, left->d1, left->d2, left->n_vars, forward, jacobian_init_impl,
-              eval_jacobian, is_affine, wsum_hess_init_impl, eval_wsum_hess, NULL);
+              eval_jacobian_impl, is_affine, wsum_hess_init_impl,
+              eval_wsum_hess_impl, NULL);
     node->left = left;
     node->right = right;
     expr_retain(left);

@@ -14,7 +14,7 @@ g1  <- sd_sum(x, axis = -1L)                                  # sum(x)
 ## ----problem------------------------------------------------------------------
 prob <- sd_problem(objective = obj, constraints = list(g1), verbose = FALSE)
 
-# initialise the (structural) derivative layout once
+# initialize the (structural) derivative layout once
 sd_init_derivatives(prob)
 sd_init_jacobian_coo(prob)
 sd_init_hessian_coo(prob)

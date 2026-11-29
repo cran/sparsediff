@@ -16,8 +16,8 @@
  * limitations under the License.
  */
 #include "atoms/bivariate_restricted_dom.h"
-#include "utils/sparse_matrix.h"
-#include "utils/tracked_alloc.h"
+#include "sparsediff_linalg/matrix.h"
+#include "sparsediff_linalg/tracked_alloc.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -34,8 +34,8 @@ static void forward_vector_args(expr *node, const double *u)
     expr *y = node->right;
 
     /* children's forward passes */
-    x->forward(x, u);
-    y->forward(y, u);
+    expr_forward(x, u);
+    expr_forward(y, u);
 
     /* local forward pass */
     for (int i = 0; i < node->size; i++)
@@ -203,7 +203,15 @@ expr *new_rel_entr_vector_args(expr *left, expr *right)
     {
         fprintf(stderr,
                 "Error: Both arguments of relative entropy must be variables.\n");
-        exit(EXIT_FAILURE);
+        return NULL;
+    }
+
+    /* the derivative code assumes two distinct variables */
+    if (left->var_id == right->var_id)
+    {
+        fprintf(stderr, "Error: Arguments of relative entropy must be distinct "
+                        "variables.\n");
+        return NULL;
     }
 
     expr *node = (expr *) sp_calloc(1, sizeof(expr));

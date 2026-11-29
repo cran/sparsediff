@@ -26,7 +26,7 @@
 #'
 #' @details
 #' The typical lifecycle is: build expressions with the \code{sd_*} constructors,
-#' assemble them with \code{sd_problem()}, initialise the derivative structures
+#' assemble them with \code{sd_problem()}, initialize the derivative structures
 #' once (\code{\link{sd_init_derivatives}} and friends), then evaluate the
 #' objective/constraints and their sparse derivatives at as many primal points
 #' as needed. When the problem has parameters, register them once with
@@ -74,6 +74,15 @@ NULL
 #'     full Lagrangian Hessian \eqn{\sigma\nabla^2 f + \sum_i w_i \nabla^2 g_i}
 #'     (after \code{sd_init_hessian}); the \code{sd_get_*} forms return the
 #'     matrix as last evaluated, without re-evaluating it.}
+#'   \item{\code{sd_jacobian_eval}, \code{sd_hessian_eval}}{evaluate the
+#'     constraint Jacobian, or the full Lagrangian Hessian, into the engine's
+#'     storage (after \code{sd_init_derivatives} and a forward pass); called
+#'     for their side effect, they return \code{NULL} invisibly.}
+#'   \item{\code{sd_jacobian_csr}, \code{sd_hessian_csr}}{the same CSR list,
+#'     read from the engine's storage as last evaluated (after
+#'     \code{sd_init_derivatives}). In 'sparsediffpy' these are views that
+#'     follow later evaluations; here they are copies, so read again after
+#'     \code{sd_jacobian_eval} or \code{sd_hessian_eval}.}
 #'   \item{\code{sd_objective_forward}}{the scalar objective value at \code{u}.}
 #'   \item{\code{sd_constraint_forward}}{the constraint vector at \code{u}.}
 #'   \item{\code{sd_gradient}}{the objective gradient, length \code{n_vars}.}
@@ -90,7 +99,10 @@ NULL
 #' Evaluation is ordered: a forward pass first
 #' (\code{sd_objective_forward} / \code{sd_constraint_forward}) populates the
 #' node values at \code{u}, after which \code{sd_gradient},
-#' \code{sd_jacobian_values} and \code{sd_hessian_values} read them. Sparsity
+#' \code{sd_jacobian_values} and \code{sd_hessian_values} read them. The Hessian
+#' also reads values left by the gradient and the Jacobian, so evaluate those
+#' at the point before the Hessian (the order in which a nonlinear solver calls
+#' them); a Hessian evaluated without them is wrong, with no error. Sparsity
 #' patterns are structural --- fixed once the corresponding \code{sd_init_*}
 #' routine has run --- so they are queried once and reused, while the values are
 #' recomputed at each new point. Row and column indices are 0-based (the engine
@@ -115,6 +127,10 @@ NULL
 #' sd_init_hessian(prob)
 #' sd_hessian(prob, obj_w, w)
 #' sd_get_hessian(prob)
+#' sd_jacobian_eval(prob)
+#' sd_hessian_eval(prob, obj_w, w)
+#' sd_jacobian_csr(prob)
+#' sd_hessian_csr(prob)
 #' @name sparsediff-oracle
-#' @aliases sd_init_derivatives sd_init_jacobian sd_init_jacobian_coo sd_init_hessian_coo sd_objective_forward sd_constraint_forward sd_gradient sd_jacobian_sparsity sd_jacobian_values sd_hessian_sparsity sd_hessian_values sd_jacobian sd_get_jacobian sd_init_hessian sd_hessian sd_get_hessian
+#' @aliases sd_init_derivatives sd_init_jacobian sd_init_jacobian_coo sd_init_hessian_coo sd_objective_forward sd_constraint_forward sd_gradient sd_jacobian_sparsity sd_jacobian_values sd_hessian_sparsity sd_hessian_values sd_jacobian sd_get_jacobian sd_init_hessian sd_hessian sd_get_hessian sd_jacobian_eval sd_hessian_eval sd_jacobian_csr sd_hessian_csr
 NULL

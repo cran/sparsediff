@@ -7,6 +7,7 @@
 \alias{sd_sin}
 \alias{sd_cos}
 \alias{sd_tan}
+\alias{sd_atan}
 \alias{sd_sinh}
 \alias{sd_tanh}
 \alias{sd_asinh}
@@ -24,6 +25,7 @@ sd_log(c)
 sd_sin(c)
 sd_cos(c)
 sd_tan(c)
+sd_atan(c)
 sd_sinh(c)
 sd_tanh(c)
 sd_asinh(c)
@@ -51,6 +53,7 @@ expression of the same shape as its argument.
 \describe{
   \item{\code{sd_exp}, \code{sd_log}}{exponential and natural logarithm.}
   \item{\code{sd_sin}, \code{sd_cos}, \code{sd_tan}}{trigonometric functions.}
+  \item{\code{sd_atan}}{the inverse tangent.}
   \item{\code{sd_sinh}, \code{sd_tanh}, \code{sd_asinh}, \code{sd_atanh}}{hyperbolic and inverse-hyperbolic functions.}
   \item{\code{sd_logistic}}{the logistic \eqn{\log(1 + e^x)}.}
   \item{\code{sd_xexp}}{\eqn{x e^x}.}
@@ -59,6 +62,11 @@ expression of the same shape as its argument.
   \item{\code{sd_power}}{the power \eqn{x^p}.}
   \item{\code{sd_neg}}{negation \eqn{-x}.}
 }
+The atoms with a restricted domain, \code{sd_log}, \code{sd_entr},
+\code{sd_tan} and \code{sd_atanh}, take a variable
+(\code{\link{sd_variable}}) as their argument, not a composite expression;
+anything else is an error. A modeling layer introduces a variable for the
+argument, as 'CVXPY' and \pkg{CVXR} do.
 }
 \seealso{
 \code{\link{sparsediff-affine}}, \code{\link{sparsediff-bivariate}}

@@ -2,13 +2,6 @@
 ## problem_init_hessian / problem_hessian / get_hessian), checked against the
 ## COO accessors on the same problem.
 
-csr_to_dense <- function(csr) {
-  M <- matrix(0, csr$shape[1L], csr$shape[2L])
-  rows <- rep(seq_len(csr$shape[1L]), diff(csr$indptr))
-  M[cbind(rows, csr$indices + 1L)] <- csr$data
-  M
-}
-
 build_problem <- function() {
   n <- 3L
   x <- sd_variable(n, 1L, 0L, n)

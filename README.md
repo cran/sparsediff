@@ -15,11 +15,19 @@ assemble it into a **problem**, and evaluate --- at any primal point --- the
 objective value, its gradient, the sparse constraint Jacobian (COO), and the
 lower-triangular Lagrangian Hessian (COO).
 
-This is a low-level backend. The intended user is a higher-level modelling layer
+This is a low-level backend. The intended user is a higher-level modeling layer
 such as [CVXR](https://github.com/cvxgrp/CVXR), not someone writing models by
 hand.
 
 ## Installation
+
+The released version is on CRAN:
+
+```r
+install.packages("sparsediff")
+```
+
+The development version is on GitHub:
 
 ```r
 # install.packages("remotes")

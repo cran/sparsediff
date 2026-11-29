@@ -16,8 +16,9 @@
  * limitations under the License.
  */
 #include "atoms/affine.h"
+#include "sparsediff_linalg/cblas_wrapper.h"
+#include "sparsediff_linalg/tracked_alloc.h"
 #include "subexpr.h"
-#include "utils/tracked_alloc.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,17 +36,14 @@ static void forward(expr *node, const double *u)
        its values) */
     if (snode->base.needs_parameter_refresh)
     {
-        /* Composite sources hold gated nodes of their own (promote, nested
-           mults): mark the whole side subtree before re-evaluating it. */
-        expr_set_needs_refresh(snode->param_source);
-        snode->param_source->forward(snode->param_source, NULL);
+        expr_forward(snode->param_source, NULL);
         snode->base.needs_parameter_refresh = false;
     }
 
     double a = snode->param_source->value[0];
 
     /* child's forward pass */
-    child->forward(child, u);
+    expr_forward(child, u);
 
     /* local forward pass: multiply each element by scalar a */
     for (int i = 0; i < node->size; i++)
@@ -62,16 +60,16 @@ static void jacobian_init_impl(expr *node)
     jacobian_init(x);
 
     /* same sparsity as child */
-    node->jacobian = x->jacobian->copy_sparsity(x->jacobian);
+    node->jacobian = copy_sparsity_matrices_alloc(x->jacobian);
 }
 
-static void eval_jacobian(expr *node)
+static void eval_jacobian_impl(expr *node)
 {
     expr *child = node->left;
     double a = ((scalar_mult_expr *) node)->param_source->value[0];
 
     /* evaluate child */
-    child->eval_jacobian(child);
+    eval_jacobian(child);
 
     /* scale child's jacobian */
     for (int j = 0; j < child->jacobian->nnz; j++)
@@ -87,25 +85,35 @@ static void wsum_hess_init_impl(expr *node)
     /* initialize child's weighted Hessian */
     wsum_hess_init(x);
 
+    /* weights passed to the child */
+    node->work->dwork = (double *) sp_malloc(node->size * sizeof(double));
+
     /* same sparsity as child */
-    node->wsum_hess = x->wsum_hess->copy_sparsity(x->wsum_hess);
+    node->wsum_hess = copy_sparsity_matrices_alloc(x->wsum_hess);
 }
 
-static void eval_wsum_hess(expr *node, const double *w)
+static void eval_wsum_hess_impl(expr *node, const double *w)
 {
     expr *x = node->left;
-    x->eval_wsum_hess(x, w);
-
     double a = ((scalar_mult_expr *) node)->param_source->value[0];
-    for (int j = 0; j < x->wsum_hess->nnz; j++)
-    {
-        node->wsum_hess->x[j] = a * x->wsum_hess->x[j];
-    }
+
+    memcpy(node->work->dwork, w, node->size * sizeof(double));
+    cblas_dscal(node->size, a, node->work->dwork, 1);
+    eval_wsum_hess(x, node->work->dwork);
+    memcpy(node->wsum_hess->x, x->wsum_hess->x,
+           node->wsum_hess->nnz * sizeof(double));
 }
 
 static bool is_affine(const expr *node)
 {
     return node->left->is_affine(node->left);
+}
+
+/* param_source lives outside left/right, so the refresh walk reaches it
+   here -- and reports whether it actually holds an updatable parameter. */
+static bool set_needs_refresh_param_source(expr *node)
+{
+    return expr_set_needs_refresh(((scalar_mult_expr *) node)->param_source);
 }
 
 static void free_type_data(expr *node)
@@ -125,8 +133,8 @@ expr *new_scalar_mult(expr *param_node, expr *child)
     expr *node = &mult_node->base;
 
     init_expr(node, child->d1, child->d2, child->n_vars, forward, jacobian_init_impl,
-              eval_jacobian, is_affine, wsum_hess_init_impl, eval_wsum_hess,
-              free_type_data);
+              eval_jacobian_impl, is_affine, wsum_hess_init_impl,
+              eval_wsum_hess_impl, free_type_data);
     node->left = child;
     expr_retain(child);
 
@@ -135,6 +143,7 @@ expr *new_scalar_mult(expr *param_node, expr *child)
 
     /* special case for handling broadcasting of constants correctly */
     mult_node->base.needs_parameter_refresh = true;
+    mult_node->base.set_needs_refresh_children = set_needs_refresh_param_source;
 
     return node;
 }

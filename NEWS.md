@@ -1,3 +1,38 @@
+# sparsediff 0.10.0
+
+* The bundled SparseDiffEngine moves from 0.6.1 to 0.10.0, the release that
+  'sparsediffpy' 0.10.x and 'CVXPY' 1.9.4 use. Since 0.8.0 the engine keeps its
+  sparse linear algebra in a separate library, 'sparsediff_linalg' (0.7.0 here),
+  which is bundled with it.
+* Fixed: a parametric problem re-evaluated after `sd_update_params()` returned
+  values computed from the old parameter values when the parameter sat under
+  `sd_hstack()` or `sd_vstack()` (engine fix #113). For a modeling layer this
+  meant that re-solving such a parametric nonlinear problem after changing a
+  parameter returned the previous solution, reported as optimal.
+* Fixed: wrong Hessians when one expression node is used by several parents,
+  in `sd_add()`, `sd_elementwise_mult()` and `sd_matmul()` (engine fixes #159,
+  #169). A shared node is now also evaluated once per pass, not once per parent
+  (#172).
+* Faster: initializing the derivatives of a problem with many constraints
+  (22 s to 0.3 s for 4000 scalar constraints), and `sd_power()` avoids `pow()`
+  for squares and reciprocals (#171).
+* New atoms `sd_atan()` and `sd_atan2()`.
+* New `sd_jacobian_eval()`, `sd_hessian_eval()`, `sd_jacobian_csr()` and
+  `sd_hessian_csr()`: evaluate and read the compressed-sparse-row derivatives
+  as separate steps, as in 'sparsediffpy' 0.10. Every low-level 'sparsediffpy'
+  0.10.0 function has an `sd_*` counterpart (`?sparsediff`).
+* `sd_log()`, `sd_entr()`, `sd_tan()` and `sd_atanh()` now require a variable as
+  their argument, as the engine does since 0.7.0; a composite argument is an
+  error. A modeling layer introduces a variable for it, as 'CVXPY' and 'CVXR'
+  do.
+* `sd_prod()`, `sd_prod_axis_zero()` and `sd_prod_axis_one()` now check that
+  their argument is a variable; the error used to come later, when the
+  derivatives were initialized, without naming the atom.
+* Fixed: `sd_quad_over_lin()` returned wrong derivatives, with no error, when
+  its denominator was a composite expression, a vector, or the numerator
+  itself. The denominator must be a scalar variable different from the
+  numerator, and anything else is now an error.
+
 # sparsediff 0.6.1
 
 * The bundled SparseDiffEngine moves from 0.3.0 to 0.6.1, the release that

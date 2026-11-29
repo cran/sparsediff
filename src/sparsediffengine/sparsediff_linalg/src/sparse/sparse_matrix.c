@@ -1,0 +1,307 @@
+/*
+ * Copyright 2026 Daniel Cederberg and William Zhang
+ *
+ * This file is part of the SparseDiffEngine project.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+#include "internal/sparse_matrix.h"
+#include "internal/sparse_matrix_cache.h"
+
+#include "internal/csr_kernels.h"
+#include "internal/utils.h"
+#include "sparsediff_linalg/CSC_matrix.h"
+#include "sparsediff_linalg/matrix.h"
+#include "sparsediff_linalg/tracked_alloc.h"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+void sparse_matrix_free(matrix *self)
+{
+    sparse_matrix *sm = (sparse_matrix *) self;
+    free_CSR_matrix(sm->csr);
+    free_CSC_matrix(sm->csc_cache);
+    sp_free(sm->csc_iwork);
+    sp_free(sm->bound_iwork);
+    sp_free(sm->bound_vwork);
+    sp_free(sm->bound_dwork);
+    sp_free(sm);
+}
+
+/* Forward decl: ctor is referenced by the vtable adapters below. */
+matrix *new_sparse_matrix(CSR_matrix *A);
+
+/* Build the CSC_matrix cache structure if absent. Values are NOT filled here;
+   fill-phase readers go through sparse_csc_fresh. ATA_matrices_alloc only needs
+   structure, so it is safe to call without a subsequent refresh. */
+void sparse_matrix_ensure_csc_cache(sparse_matrix *sm)
+{
+    if (sm->csc_cache != NULL) return;
+    sm->csc_iwork = (int *) sp_malloc(sm->csr->n * sizeof(int));
+    sm->csc_cache = csr_to_csc_alloc(sm->csr, sm->csc_iwork);
+
+    /* Deliberately stale: the structure is built during the symbolic phase,
+       before values are meaningful, so the first refresh must fill. */
+    sm->csc_seen = sm->base.values_version - 1;
+}
+
+/* Ensure the mirror exists, refill values from csr->x iff they changed since
+   the last refill (tracked via base.values_version), and return it. */
+const CSC_matrix *sparse_csc_fresh(const matrix *A)
+{
+    sparse_matrix *sm = (sparse_matrix *) A;
+    sparse_matrix_ensure_csc_cache(sm);
+    if (sm->csc_seen != sm->base.values_version)
+    {
+        csr_to_csc_fill_values(sm->csr, sm->csc_cache, sm->csc_iwork);
+        sm->csc_seen = sm->base.values_version;
+    }
+    return sm->csc_cache;
+}
+
+static CSR_matrix *sparse_to_csr(matrix *self)
+{
+    return ((sparse_matrix *) self)->csr;
+}
+
+static matrix *sparse_row_gather_alloc(const matrix *self, const int *map, int m_out)
+{
+    const CSR_matrix *Jx = ((const sparse_matrix *) self)->csr;
+
+    /* Exact output nnz: sum the selected rows' nnz. Jx->nnz is NOT an upper
+       bound — repeated map entries select the same source row more than once
+       (cvxpy#3442). Repeated gathers of dense rows can push the true count
+       past INT_MAX, which a CSR cannot represent, so fail before wrapping. */
+    int nnz = 0;
+    for (int i = 0; i < m_out; i++)
+    {
+        int row = map[i];
+        int len = Jx->p[row + 1] - Jx->p[row];
+        if (len > INT_MAX - nnz)
+        {
+            fprintf(stderr, "Error in sparse_row_gather_alloc: gathered nnz "
+                            "exceeds INT_MAX.\n");
+            exit(1);
+        }
+        nnz += len;
+    }
+    CSR_matrix *J = new_CSR_matrix(m_out, self->n, nnz);
+
+    J->p[0] = 0;
+    for (int i = 0; i < m_out; i++)
+    {
+        int row = map[i];
+        int len = Jx->p[row + 1] - Jx->p[row];
+        memcpy(J->i + J->p[i], Jx->i + Jx->p[row], len * sizeof(int));
+        J->p[i + 1] = J->p[i] + len;
+    }
+    J->nnz = J->p[m_out];
+
+    sparse_matrix *out = (sparse_matrix *) new_sparse_matrix(J);
+    out->bound_iwork = (int *) sp_malloc(m_out * sizeof(int));
+    if (m_out > 0)
+    {
+        memcpy(out->bound_iwork, map, m_out * sizeof(int));
+    }
+    return &out->base;
+}
+
+static void sparse_row_gather_fill_values(const matrix *self, matrix *out)
+{
+    const CSR_matrix *Jx = ((const sparse_matrix *) self)->csr;
+    sparse_matrix *sm_out = (sparse_matrix *) out;
+    CSR_matrix *J = sm_out->csr;
+    const int *map = sm_out->bound_iwork;
+    assert(map != NULL && self->n == out->n);
+    for (int i = 0; i < J->m; i++)
+    {
+        int len = J->p[i + 1] - J->p[i];
+        memcpy(J->x + J->p[i], Jx->x + Jx->p[map[i]], len * sizeof(double));
+    }
+    matrix_values_changed(out);
+}
+
+static matrix *sparse_row_reduce_alloc(const matrix *self, const int *group,
+                                       int m_out)
+{
+    const CSR_matrix *A = ((const sparse_matrix *) self)->csr;
+    int m = A->m;
+    int n = A->n;
+
+    /* Inverse of group by counting sort: rows[start[k] .. start[k+1]) lists the
+       source rows of output row k. */
+    int *start = (int *) sp_calloc(m_out + 1, sizeof(int));
+    int *fill = (int *) sp_malloc(m_out * sizeof(int));
+    int *rows = (int *) sp_malloc(m * sizeof(int));
+    for (int i = 0; i < m; i++)
+    {
+        assert(group[i] >= 0 && group[i] < m_out);
+        start[group[i] + 1]++;
+    }
+    for (int k = 0; k < m_out; k++)
+    {
+        start[k + 1] += start[k];
+    }
+    memcpy(fill, start, m_out * sizeof(int));
+    for (int i = 0; i < m; i++)
+    {
+        rows[fill[group[i]]++] = i;
+    }
+
+    /* Output row k is the sorted union of its source rows' columns. Summing can
+       only merge entries, so A->nnz bounds the output nnz. pos_of[j] is the
+       position in J of column j within the output row being built; anything
+       below row_start is left over from an earlier row and means "not yet in
+       this row". */
+    int cap = MIN(A->nnz, sat_mul_int(m_out, n));
+    CSR_matrix *J = new_CSR_matrix(m_out, n, cap);
+    int *map = (int *) sp_malloc(A->nnz * sizeof(int));
+    int *pos_of = (int *) sp_malloc(n * sizeof(int));
+    for (int j = 0; j < n; j++)
+    {
+        pos_of[j] = -1;
+    }
+
+    int nnz = 0;
+    J->p[0] = 0;
+    for (int k = 0; k < m_out; k++)
+    {
+        int row_start = nnz;
+        for (int ii = start[k]; ii < start[k + 1]; ii++)
+        {
+            int i = rows[ii];
+            for (int jj = A->p[i]; jj < A->p[i + 1]; jj++)
+            {
+                int j = A->i[jj];
+                if (pos_of[j] < row_start)
+                {
+                    pos_of[j] = nnz;
+                    J->i[nnz++] = j;
+                }
+            }
+        }
+        if (nnz > row_start)
+        {
+            sort_int_array(J->i + row_start, nnz - row_start);
+        }
+        J->p[k + 1] = nnz;
+
+        /* sorting moved the columns: record final positions, then map every
+           source entry of this output row to its output position */
+        for (int jj = row_start; jj < nnz; jj++)
+        {
+            pos_of[J->i[jj]] = jj;
+        }
+        for (int ii = start[k]; ii < start[k + 1]; ii++)
+        {
+            int i = rows[ii];
+            for (int jj = A->p[i]; jj < A->p[i + 1]; jj++)
+            {
+                map[jj] = pos_of[A->i[jj]];
+            }
+        }
+    }
+    J->nnz = nnz;
+    CSR_trim(J);
+
+    sp_free(pos_of);
+    sp_free(rows);
+    sp_free(fill);
+    sp_free(start);
+
+    sparse_matrix *out = (sparse_matrix *) new_sparse_matrix(J);
+    out->bound_iwork = map;
+    return &out->base;
+}
+
+static void sparse_row_reduce_fill_values(const matrix *self, matrix *out)
+{
+    if (out->nnz > 0)
+    {
+        const CSR_matrix *A = ((const sparse_matrix *) self)->csr;
+        sparse_matrix *sm_out = (sparse_matrix *) out;
+        assert(sm_out->bound_iwork != NULL && self->n == out->n);
+        memset(out->x, 0, out->nnz * sizeof(double));
+        accumulator(A->x, A->nnz, sm_out->bound_iwork, out->x);
+    }
+    matrix_values_changed(out);
+}
+
+static void wire_vtable(sparse_matrix *sm)
+{
+    sm->base.kind = MATRIX_SPARSE;
+    sm->base.to_csr = sparse_to_csr;
+    sm->base.row_gather_alloc = sparse_row_gather_alloc;
+    sm->base.row_gather_fill_values = sparse_row_gather_fill_values;
+    sm->base.row_reduce_alloc = sparse_row_reduce_alloc;
+    sm->base.row_reduce_fill_values = sparse_row_reduce_fill_values;
+}
+
+matrix *new_sparse_matrix(CSR_matrix *A)
+{
+    sparse_matrix *sm = (sparse_matrix *) sp_calloc(1, sizeof(sparse_matrix));
+    sm->base.m = A->m;
+    sm->base.n = A->n;
+    sm->base.nnz = A->nnz;
+    sm->base.x = A->x;
+    wire_vtable(sm);
+    sm->csr = A;
+    return &sm->base;
+}
+
+matrix *sparse_product_alloc(const sparse_rows *L, int blocks, const CSR_matrix *A)
+{
+    CSR_matrix *csr = gustavson_alloc(L, blocks, A);
+    matrix *C = new_sparse_matrix(csr);
+    sparse_matrix *sm = (sparse_matrix *) C;
+
+    size_t max_terms = (size_t) GUSTAVSON_PLAN_MAX_RATIO * (size_t) csr->nnz;
+    sm->bound_iwork = gustavson_plan_alloc(L, blocks, A, csr, max_terms);
+    if (sm->bound_iwork == NULL)
+    {
+        /* no plan: the fill needs the accumulator instead */
+        sm->bound_dwork = (double *) sp_malloc(C->n * sizeof(double));
+    }
+    return C;
+}
+
+void sparse_product_fill_values(const sparse_rows *L, int blocks, const double *d,
+                                const CSR_matrix *A, matrix *C)
+{
+    assert(C->kind == MATRIX_SPARSE);
+    sparse_matrix *sm = (sparse_matrix *) C;
+    if (sm->bound_iwork != NULL)
+    {
+        gustavson_fill_values_planned(L, blocks, d, A, sm->bound_iwork, sm->csr);
+    }
+    else
+    {
+        assert(sm->bound_dwork != NULL);
+        gustavson_fill_values(L, blocks, d, A, sm->bound_dwork, sm->csr);
+    }
+}
+
+matrix *new_sparse_matrix_alloc(int m, int n, int nnz)
+{
+    return new_sparse_matrix(new_CSR_matrix(m, n, nnz));
+}
+
+void sparse_matrix_trim(matrix *M)
+{
+    CSR_matrix *csr = ((sparse_matrix *) M)->csr;
+    CSR_trim(csr);
+    M->x = csr->x;
+    M->nnz = csr->nnz;
+}

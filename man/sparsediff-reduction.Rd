@@ -26,6 +26,9 @@ Multiplicative reductions of an expression.
   \item{\code{sd_prod_axis_zero}}{column-wise products (reduce down rows).}
   \item{\code{sd_prod_axis_one}}{row-wise products (reduce across columns).}
 }
+The argument must be a variable (\code{\link{sd_variable}}), not a composite
+expression: the engine differentiates the product of a variable only. A
+composite argument is an error.
 }
 \seealso{
 \code{\link{sparsediff-affine}}

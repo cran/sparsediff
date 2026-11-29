@@ -104,6 +104,13 @@ extern "C" SEXP _sparsediff_sd_asinh(SEXP c) {
   END_CPP11
 }
 // sparsediff.cpp
+SEXP sd_atan(SEXP c);
+extern "C" SEXP _sparsediff_sd_atan(SEXP c) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(sd_atan(cpp11::as_cpp<cpp11::decay_t<SEXP>>(c)));
+  END_CPP11
+}
+// sparsediff.cpp
 SEXP sd_logistic(SEXP c);
 extern "C" SEXP _sparsediff_sd_logistic(SEXP c) {
   BEGIN_CPP11
@@ -255,6 +262,13 @@ SEXP sd_quad_over_lin(SEXP l, SEXP r);
 extern "C" SEXP _sparsediff_sd_quad_over_lin(SEXP l, SEXP r) {
   BEGIN_CPP11
     return cpp11::as_sexp(sd_quad_over_lin(cpp11::as_cpp<cpp11::decay_t<SEXP>>(l), cpp11::as_cpp<cpp11::decay_t<SEXP>>(r)));
+  END_CPP11
+}
+// sparsediff.cpp
+SEXP sd_atan2(SEXP y, SEXP x);
+extern "C" SEXP _sparsediff_sd_atan2(SEXP y, SEXP x) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(sd_atan2(cpp11::as_cpp<cpp11::decay_t<SEXP>>(y), cpp11::as_cpp<cpp11::decay_t<SEXP>>(x)));
   END_CPP11
 }
 // sparsediff.cpp
@@ -523,11 +537,43 @@ extern "C" SEXP _sparsediff_sd_get_hessian(SEXP prob) {
     return cpp11::as_sexp(sd_get_hessian(cpp11::as_cpp<cpp11::decay_t<SEXP>>(prob)));
   END_CPP11
 }
+// sparsediff.cpp
+void sd_jacobian_eval(SEXP prob);
+extern "C" SEXP _sparsediff_sd_jacobian_eval(SEXP prob) {
+  BEGIN_CPP11
+    sd_jacobian_eval(cpp11::as_cpp<cpp11::decay_t<SEXP>>(prob));
+    return R_NilValue;
+  END_CPP11
+}
+// sparsediff.cpp
+void sd_hessian_eval(SEXP prob, double obj_w, doubles w);
+extern "C" SEXP _sparsediff_sd_hessian_eval(SEXP prob, SEXP obj_w, SEXP w) {
+  BEGIN_CPP11
+    sd_hessian_eval(cpp11::as_cpp<cpp11::decay_t<SEXP>>(prob), cpp11::as_cpp<cpp11::decay_t<double>>(obj_w), cpp11::as_cpp<cpp11::decay_t<doubles>>(w));
+    return R_NilValue;
+  END_CPP11
+}
+// sparsediff.cpp
+list sd_jacobian_csr(SEXP prob);
+extern "C" SEXP _sparsediff_sd_jacobian_csr(SEXP prob) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(sd_jacobian_csr(cpp11::as_cpp<cpp11::decay_t<SEXP>>(prob)));
+  END_CPP11
+}
+// sparsediff.cpp
+list sd_hessian_csr(SEXP prob);
+extern "C" SEXP _sparsediff_sd_hessian_csr(SEXP prob) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(sd_hessian_csr(cpp11::as_cpp<cpp11::decay_t<SEXP>>(prob)));
+  END_CPP11
+}
 
 extern "C" {
 static const R_CallMethodDef CallEntries[] = {
     {"_sparsediff_sd_add",                    (DL_FUNC) &_sparsediff_sd_add,                    2},
     {"_sparsediff_sd_asinh",                  (DL_FUNC) &_sparsediff_sd_asinh,                  1},
+    {"_sparsediff_sd_atan",                   (DL_FUNC) &_sparsediff_sd_atan,                   1},
+    {"_sparsediff_sd_atan2",                  (DL_FUNC) &_sparsediff_sd_atan2,                  2},
     {"_sparsediff_sd_atanh",                  (DL_FUNC) &_sparsediff_sd_atanh,                  1},
     {"_sparsediff_sd_broadcast",              (DL_FUNC) &_sparsediff_sd_broadcast,              3},
     {"_sparsediff_sd_constraint_forward",     (DL_FUNC) &_sparsediff_sd_constraint_forward,     2},
@@ -545,6 +591,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"_sparsediff_sd_get_jacobian",           (DL_FUNC) &_sparsediff_sd_get_jacobian,           1},
     {"_sparsediff_sd_gradient",               (DL_FUNC) &_sparsediff_sd_gradient,               1},
     {"_sparsediff_sd_hessian",                (DL_FUNC) &_sparsediff_sd_hessian,                3},
+    {"_sparsediff_sd_hessian_csr",            (DL_FUNC) &_sparsediff_sd_hessian_csr,            1},
+    {"_sparsediff_sd_hessian_eval",           (DL_FUNC) &_sparsediff_sd_hessian_eval,           3},
     {"_sparsediff_sd_hessian_sparsity",       (DL_FUNC) &_sparsediff_sd_hessian_sparsity,       1},
     {"_sparsediff_sd_hessian_values",         (DL_FUNC) &_sparsediff_sd_hessian_values,         3},
     {"_sparsediff_sd_hstack",                 (DL_FUNC) &_sparsediff_sd_hstack,                 2},
@@ -555,6 +603,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"_sparsediff_sd_init_jacobian",          (DL_FUNC) &_sparsediff_sd_init_jacobian,          1},
     {"_sparsediff_sd_init_jacobian_coo",      (DL_FUNC) &_sparsediff_sd_init_jacobian_coo,      1},
     {"_sparsediff_sd_jacobian",               (DL_FUNC) &_sparsediff_sd_jacobian,               1},
+    {"_sparsediff_sd_jacobian_csr",           (DL_FUNC) &_sparsediff_sd_jacobian_csr,           1},
+    {"_sparsediff_sd_jacobian_eval",          (DL_FUNC) &_sparsediff_sd_jacobian_eval,          1},
     {"_sparsediff_sd_jacobian_sparsity",      (DL_FUNC) &_sparsediff_sd_jacobian_sparsity,      1},
     {"_sparsediff_sd_jacobian_values",        (DL_FUNC) &_sparsediff_sd_jacobian_values,        1},
     {"_sparsediff_sd_left_kron",              (DL_FUNC) &_sparsediff_sd_left_kron,              7},

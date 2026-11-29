@@ -41,7 +41,7 @@ whose value and sparse derivatives can be evaluated repeatedly.
 }
 \details{
 The typical lifecycle is: build expressions with the \code{sd_*} constructors,
-assemble them with \code{sd_problem()}, initialise the derivative structures
+assemble them with \code{sd_problem()}, initialize the derivative structures
 once (\code{\link{sd_init_derivatives}} and friends), then evaluate the
 objective/constraints and their sparse derivatives at as many primal points
 as needed. When the problem has parameters, register them once with

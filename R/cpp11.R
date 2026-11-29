@@ -56,6 +56,10 @@ sd_asinh <- function(c) {
   .Call(`_sparsediff_sd_asinh`, c)
 }
 
+sd_atan <- function(c) {
+  .Call(`_sparsediff_sd_atan`, c)
+}
+
 sd_logistic <- function(c) {
   .Call(`_sparsediff_sd_logistic`, c)
 }
@@ -142,6 +146,10 @@ sd_matmul <- function(x, y) {
 
 sd_quad_over_lin <- function(l, r) {
   .Call(`_sparsediff_sd_quad_over_lin`, l, r)
+}
+
+sd_atan2 <- function(y, x) {
+  .Call(`_sparsediff_sd_atan2`, y, x)
 }
 
 sd_rel_entr <- function(l, r) {
@@ -290,4 +298,20 @@ sd_hessian <- function(prob, obj_w, w) {
 
 sd_get_hessian <- function(prob) {
   .Call(`_sparsediff_sd_get_hessian`, prob)
+}
+
+sd_jacobian_eval <- function(prob) {
+  invisible(.Call(`_sparsediff_sd_jacobian_eval`, prob))
+}
+
+sd_hessian_eval <- function(prob, obj_w, w) {
+  invisible(.Call(`_sparsediff_sd_hessian_eval`, prob, obj_w, w))
+}
+
+sd_jacobian_csr <- function(prob) {
+  .Call(`_sparsediff_sd_jacobian_csr`, prob)
+}
+
+sd_hessian_csr <- function(prob) {
+  .Call(`_sparsediff_sd_hessian_csr`, prob)
 }

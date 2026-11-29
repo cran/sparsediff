@@ -22,6 +22,36 @@ lower_to_full <- function(sparsity, values, n) {
   H + t(H) - diag(diag(H), n)
 }
 
+# Dense matrix from a CSR result list(data, indices, indptr, shape), 0-based.
+csr_to_dense <- function(csr) {
+  M <- matrix(0, csr$shape[1L], csr$shape[2L])
+  rows <- rep(seq_len(csr$shape[1L]), diff(csr$indptr))
+  M[cbind(rows, csr$indices + 1L)] <- csr$data
+  M
+}
+
+# Everything the oracle returns at u, for comparing two problems of the same
+# structure: values, gradient, constraint Jacobian and Lagrangian Hessian
+# (dense). The problem must already be initialized (see init_all).
+snapshot_problem <- function(prob, u, n, obj_w = 1, w = numeric(0)) {
+  val <- sd_objective_forward(prob, u)
+  grad <- sd_gradient(prob)
+  cons <- sd_constraint_forward(prob, u)
+  js <- sd_jacobian_sparsity(prob)
+  J <- matrix(0, js$nrow, js$ncol)
+  J[cbind(js$rows + 1L, js$cols + 1L)] <- sd_jacobian_values(prob)
+  hs <- sd_hessian_sparsity(prob)
+  H <- lower_to_full(hs, sd_hessian_values(prob, obj_w, w), n)
+  list(value = val, gradient = grad, constraints = cons, jacobian = J, hessian = H)
+}
+
+init_all <- function(prob) {
+  sd_init_jacobian_coo(prob)
+  sd_init_hessian_coo(prob)
+  sd_init_derivatives(prob)
+  invisible(prob)
+}
+
 # CSR arrays of a dense matrix, every entry stored.
 dense_csr <- function(Q) {
   m <- nrow(Q); k <- ncol(Q)

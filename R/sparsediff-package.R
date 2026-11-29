@@ -4,10 +4,12 @@
 #' Hessian differentiation backend used by 'CVXPY' for its Disciplined
 #' Nonlinear Programming (DNLP) extension. This package is the R analog of the
 #' 'sparsediffpy' Python package and wraps the same C library (pinned at the
-#' upstream v0.6.1 release).
+#' upstream v0.10.0 release, with its sparse linear-algebra library
+#' 'sparsediff_linalg' v0.7.0).
 #'
 #' @section Correspondence with 'sparsediffpy':
-#' Every 'sparsediffpy' 0.6.1 function has an \code{sd_*} counterpart that
+#' Every low-level 'sparsediffpy' 0.10.0 function (the ones 'CVXPY' calls) has
+#' an \code{sd_*} counterpart that
 #' calls the same engine routine with the same arguments in the same order.
 #' Names map \code{make_<atom>} to \code{sd_<atom>} and \code{problem_<step>}
 #' to \code{sd_<step>} (for example \code{make_exp} to \code{sd_exp},
@@ -41,10 +43,18 @@
 #'     'sparsediffpy' takes from the first argument.
 #'   \item The parameter argument of the sparse matrix products is not exposed:
 #'     the engine aborts on it.
+#'   \item \code{problem_jacobian_csr} and \code{problem_hessian_csr}
+#'     (\code{sd_jacobian_csr}, \code{sd_hessian_csr}) return views of the
+#'     engine's storage in 'sparsediffpy'; here they return copies. Read
+#'     again after
+#'     \code{sd_jacobian_eval} or \code{sd_hessian_eval}.
 #' }
 #' Indices are 0-based as in 'sparsediffpy'. CSR results are a list with
 #' \code{data}, \code{indices}, \code{indptr} and \code{shape}, the pieces of
-#' its \code{(data, indices, indptr, (m, n))} tuple.
+#' its \code{(data, indices, indptr, (m, n))} tuple. The modeling layer that
+#' 'sparsediffpy' adds on top of these functions (its \code{Variable},
+#' \code{Expression}, \code{compile} and \code{Problem}, new in 0.9) is not
+#' provided yet.
 #'
 #' @useDynLib sparsediff, .registration = TRUE
 #' @keywords internal

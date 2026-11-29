@@ -1,10 +1,13 @@
-# sparsediff: build the vendored SparseDiffEngine (v0.6.1) C sources plus the
-# R-binding glue in this directory.  GENERATED from Makevars.in by ./configure.
+# sparsediff: build the vendored SparseDiffEngine (v0.10.0) C sources, its
+# sparse linear-algebra library sparsediff_linalg (v0.7.0, a submodule of the
+# engine), and the R-binding glue in this directory.  GENERATED from Makevars.in
+# by ./configure.
 #
 # CRAN discipline: R dictates the C standard and the optimization/warning
 # flags.  We set ONLY include paths, the engine version define, and link
 # libraries here -- no -std=, no -O*, no -W*, no -DNDEBUG.  The upstream CMake
-# compiles every .c under its src/ (GLOB_RECURSE); we mirror that exactly.
+# files compile every .c under each library's src/ (GLOB_RECURSE); we mirror
+# that exactly.
 #
 # The placeholder below is filled by ./configure: when ccache is on PATH it
 # becomes "CC := <ccache> $(CC)"
@@ -14,31 +17,41 @@
 @CCACHE@
 
 ENGINE = sparsediffengine
+LINALG = $(ENGINE)/sparsediff_linalg
 
-# -DSPARSEDIFF_USE_RBLAS routes the engine's CBLAS calls through our shim
-# (cblas_shim.c, declared in cblas_compat/sparsediff_cblas.h) over R's Fortran
-# BLAS, so the engine uses the same BLAS as R. LAPACK_LIBS before BLAS_LIBS
+# Include paths mirror the two CMake files: $(ENGINE)/include (engine headers),
+# $(LINALG)/include (public, "sparsediff_linalg/<name>.h") and $(LINALG)/src
+# (private, "internal/<name>.h", used only by the library's own sources).
+# -DSPARSEDIFF_USE_RBLAS routes the CBLAS calls of both libraries through our
+# shim (cblas_shim.c, declared in cblas_compat/sparsediff_cblas.h) over R's
+# Fortran BLAS, so they use the same BLAS as R. LAPACK_LIBS before BLAS_LIBS
 # before FLIBS, per WRE.
-# -DSPARSEDIFF_R_PRINT makes tracked_alloc.h pull in utils/r_io.h, which routes
-# the engine's printf/fprintf(stderr)/exit through R (Rprintf/REprintf/Rf_error)
-# so the libc printf/stderr/exit symbols never appear in the package .so (needed
-# for R CMD check "checking compiled code").  R's own include path (for
-# R_ext/Print.h / R_ext/Error.h) is supplied automatically when R compiles the
-# package, so no extra -I is required here.
+# -DSPARSEDIFF_R_PRINT makes sparsediff_linalg/tracked_alloc.h pull in
+# sparsediff_linalg/r_io.h, which routes printf/fprintf(stderr)/exit through R
+# (Rprintf/REprintf/Rf_error) so the libc printf/stderr/exit symbols never
+# appear in the package .so (needed for R CMD check "checking compiled code").
+# R's own include path (for R_ext/Print.h / R_ext/Error.h) is supplied
+# automatically when R compiles the package, so no extra -I is required here.
 # -D_GNU_SOURCE must be set on the command line, before any system header: r_io.h
 # defines it for fopencookie(), but by then tracked_alloc.h has already pulled in
 # <stdlib.h>, and glibc <= 2.36 fixes its feature macros at the first header, so
 # fopencookie/cookie_io_functions_t are then undeclared and the build fails.
 # Harmless on macOS and Windows.
-PKG_CPPFLAGS = -I$(ENGINE)/include -Icblas_compat -D_GNU_SOURCE -DSPARSEDIFF_USE_RBLAS -DSPARSEDIFF_R_PRINT -DDIFF_ENGINE_VERSION='"0.6.1"'
+# SP_TRACK_MEMORY stays undefined (upstream's default): the allocation wrappers
+# are then plain malloc/calloc/realloc/free, with no global state.
+PKG_CPPFLAGS = -I$(ENGINE)/include -I$(LINALG)/include -I$(LINALG)/src -Icblas_compat -D_GNU_SOURCE -DSPARSEDIFF_USE_RBLAS -DSPARSEDIFF_R_PRINT -DDIFF_ENGINE_VERSION='"0.10.0"'
 PKG_LIBS = $(LAPACK_LIBS) $(BLAS_LIBS) $(FLIBS) -lm
 
-# Engine library sources (depths 1-3 under $(ENGINE)/src cover src/, src/utils,
-# src/old-code, and src/atoms/<category>/), plus this package's glue (src/*.c).
+# Engine sources: depths 1-3 under $(ENGINE)/src cover src/ and
+# src/atoms/<category>/.  Linear-algebra sources: depths 1-2 under $(LINALG)/src
+# cover src/ and src/<group>/.  Objects are built next to their sources, so
+# equal base names in the two trees cannot collide.
 ENGINE_OBJECTS = \
   $(patsubst %.c,%.o,$(wildcard $(ENGINE)/src/*.c)) \
   $(patsubst %.c,%.o,$(wildcard $(ENGINE)/src/*/*.c)) \
-  $(patsubst %.c,%.o,$(wildcard $(ENGINE)/src/*/*/*.c))
+  $(patsubst %.c,%.o,$(wildcard $(ENGINE)/src/*/*/*.c)) \
+  $(patsubst %.c,%.o,$(wildcard $(LINALG)/src/*.c)) \
+  $(patsubst %.c,%.o,$(wildcard $(LINALG)/src/*/*.c))
 
 # Package glue: C sources (cblas_shim.c) + C++ sources (sparsediff.cpp and the
 # cpp11-generated cpp11.cpp). The presence of .cpp objects makes R link with the

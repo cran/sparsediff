@@ -8,6 +8,7 @@
 \alias{sd_rel_entr}
 \alias{sd_rel_entr_first_scalar}
 \alias{sd_rel_entr_second_scalar}
+\alias{sd_atan2}
 \title{Bivariate atoms}
 \usage{
 sd_elementwise_mult(l, r)
@@ -16,6 +17,7 @@ sd_quad_over_lin(l, r)
 sd_rel_entr(l, r)
 sd_rel_entr_first_scalar(l, r)
 sd_rel_entr_second_scalar(l, r)
+sd_atan2(y, x)
 }
 \arguments{
 \item{l, r, x, y}{expression handles.}
@@ -38,7 +40,18 @@ Functions of two expression arguments.
     \code{sd_rel_entr_second_scalar}, and otherwise it is elementwise.}
   \item{\code{sd_rel_entr_first_scalar}, \code{sd_rel_entr_second_scalar}}{relative
     entropy with a scalar first or second argument broadcast against the other.}
+  \item{\code{sd_atan2}}{the elementwise two-argument inverse tangent
+    \eqn{\mathrm{atan2}(y, x)}, the angle of the point \eqn{(x, y)}; note
+    the argument order, \code{y} first.}
 }
+The relative entropies and \code{sd_atan2} take two different variables
+(\code{\link{sd_variable}}) as their arguments, not composite expressions,
+and \code{sd_atan2} needs them to have the same shape; anything else is an
+error. The denominator \code{r} of \code{sd_quad_over_lin} must be a scalar
+variable, different from the numerator; anything else is an error. Its
+numerator \code{l} may be a composite expression that does not involve
+\code{r}, but the engine then has the Jacobian only: the Hessian needs a
+variable numerator.
 }
 \seealso{
 \code{\link{sparsediff-elementwise}}, \code{\link{sparsediff-reduction}}

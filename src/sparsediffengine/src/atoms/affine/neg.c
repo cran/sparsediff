@@ -16,7 +16,7 @@
  * limitations under the License.
  */
 #include "atoms/affine.h"
-#include "utils/tracked_alloc.h"
+#include "sparsediff_linalg/tracked_alloc.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,7 +24,7 @@
 static void forward(expr *node, const double *u)
 {
     /* child's forward pass */
-    node->left->forward(node->left, u);
+    expr_forward(node->left, u);
 
     /* negate values */
     for (int i = 0; i < node->size; i++)
@@ -40,13 +40,13 @@ static void jacobian_init_impl(expr *node)
     jacobian_init(x);
 
     /* same sparsity pattern as child */
-    node->jacobian = x->jacobian->copy_sparsity(x->jacobian);
+    node->jacobian = copy_sparsity_matrices_alloc(x->jacobian);
 }
 
-static void eval_jacobian(expr *node)
+static void eval_jacobian_impl(expr *node)
 {
     /* evaluate child's jacobian */
-    node->left->eval_jacobian(node->left);
+    eval_jacobian(node->left);
 
     /* negate values only (sparsity pattern set in jacobian_init_impl) */
     for (int k = 0; k < node->left->jacobian->nnz; k++)
@@ -62,20 +62,23 @@ static void wsum_hess_init_impl(expr *node)
     /* initialize child's wsum_hess */
     wsum_hess_init(x);
 
+    /* weights passed to the child */
+    node->work->dwork = (double *) sp_malloc(node->size * sizeof(double));
+
     /* same sparsity pattern as child (polymorphic copy) */
-    node->wsum_hess = x->wsum_hess->copy_sparsity(x->wsum_hess);
+    node->wsum_hess = copy_sparsity_matrices_alloc(x->wsum_hess);
 }
 
-static void eval_wsum_hess(expr *node, const double *w)
+static void eval_wsum_hess_impl(expr *node, const double *w)
 {
-    /* For f(x) = -g(x): d²f/dx² = -d²g/dx² */
-    node->left->eval_wsum_hess(node->left, w);
-
-    /* negate values (sparsity pattern set in wsum_hess_init_impl) */
-    for (int k = 0; k < node->left->wsum_hess->nnz; k++)
+    /* For f(x) = -g(x): sum_i w_i Hf_i = sum_i (-w_i) Hg_i */
+    for (int i = 0; i < node->size; i++)
     {
-        node->wsum_hess->x[k] = -node->left->wsum_hess->x[k];
+        node->work->dwork[i] = -w[i];
     }
+    eval_wsum_hess(node->left, node->work->dwork);
+    memcpy(node->wsum_hess->x, node->left->wsum_hess->x,
+           node->wsum_hess->nnz * sizeof(double));
 }
 
 static bool is_affine(const expr *node)
@@ -87,7 +90,8 @@ expr *new_neg(expr *child)
 {
     expr *node = (expr *) sp_calloc(1, sizeof(expr));
     init_expr(node, child->d1, child->d2, child->n_vars, forward, jacobian_init_impl,
-              eval_jacobian, is_affine, wsum_hess_init_impl, eval_wsum_hess, NULL);
+              eval_jacobian_impl, is_affine, wsum_hess_init_impl,
+              eval_wsum_hess_impl, NULL);
     node->left = child;
     expr_retain(child);
 

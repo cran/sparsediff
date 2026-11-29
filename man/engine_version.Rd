@@ -7,7 +7,7 @@
 engine_version()
 }
 \value{
-A character scalar, e.g. \code{"0.6.1"}.
+A character scalar, e.g. \code{"0.10.0"}.
 }
 \description{
 Returns the version string of the SparseDiffEngine C library bundled with

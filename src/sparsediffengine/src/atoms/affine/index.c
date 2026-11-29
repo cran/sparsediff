@@ -16,8 +16,8 @@
  * limitations under the License.
  */
 #include "atoms/affine.h"
+#include "sparsediff_linalg/tracked_alloc.h"
 #include "subexpr.h"
-#include "utils/tracked_alloc.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -49,7 +49,7 @@ static void forward(expr *node, const double *u)
     index_expr *idx = (index_expr *) node;
 
     /* child's forward pass */
-    x->forward(x, u);
+    expr_forward(x, u);
 
     /* gather selected elements */
     for (int i = 0; i < idx->n_idxs; i++)
@@ -65,20 +65,19 @@ static void jacobian_init_impl(expr *node)
     jacobian_init(x);
 
     /* allocate sparsity pattern for the matrix consisting of rows
-       'idx->indices' of the child's Jacobian */
+       'idx->indices' of the child's Jacobian; the gather map is bound to
+       node->jacobian, so eval only needs the two matrices */
     node->jacobian =
-        x->jacobian->index_alloc(x->jacobian, idx->indices, idx->n_idxs);
+        x->jacobian->row_gather_alloc(x->jacobian, idx->indices, idx->n_idxs);
 }
 
-static void eval_jacobian(expr *node)
+static void eval_jacobian_impl(expr *node)
 {
     expr *x = node->left;
-    index_expr *idx = (index_expr *) node;
-    x->eval_jacobian(x);
+    eval_jacobian(x);
 
     /* copy values of the selected rows into the preallocated output */
-    x->jacobian->index_fill_values(x->jacobian, idx->indices, idx->n_idxs,
-                                   node->jacobian);
+    x->jacobian->row_gather_fill_values(x->jacobian, node->jacobian);
 }
 
 static void wsum_hess_init_impl(expr *node)
@@ -97,10 +96,10 @@ static void wsum_hess_init_impl(expr *node)
        many numerical zeros in child->wsum_hess that are actually
        structural zeros, but we do not try to exploit that sparsity
        right now. */
-    node->wsum_hess = x->wsum_hess->copy_sparsity(x->wsum_hess);
+    node->wsum_hess = copy_sparsity_matrices_alloc(x->wsum_hess);
 }
 
-static void eval_wsum_hess(expr *node, const double *w)
+static void eval_wsum_hess_impl(expr *node, const double *w)
 {
     expr *x = node->left;
     index_expr *idx = (index_expr *) node;
@@ -124,7 +123,7 @@ static void eval_wsum_hess(expr *node, const double *w)
     }
 
     /* evalute hessian of child */
-    x->eval_wsum_hess(x, node->work->dwork);
+    eval_wsum_hess(x, node->work->dwork);
     memcpy(node->wsum_hess->x, x->wsum_hess->x,
            node->wsum_hess->nnz * sizeof(double));
 }
@@ -152,8 +151,8 @@ expr *new_index(expr *child, int d1, int d2, const int *indices, int n_idxs)
     expr *node = &idx->base;
 
     init_expr(node, d1, d2, child->n_vars, forward, jacobian_init_impl,
-              eval_jacobian, is_affine, wsum_hess_init_impl, eval_wsum_hess,
-              free_type_data);
+              eval_jacobian_impl, is_affine, wsum_hess_init_impl,
+              eval_wsum_hess_impl, free_type_data);
 
     node->left = child;
     expr_retain(child);
